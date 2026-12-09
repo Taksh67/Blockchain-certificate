@@ -6,6 +6,7 @@ import { CERTIFICATE_ABI, CONTRACT_ADDRESS } from "@/lib/contract";
 export default function VerifyCertificate() {
   const [tokenId, setTokenId] = useState("");
   const [search, setSearch] = useState<bigint | null>(null);
+  const [verifyClicked, setVerifyClicked] = useState(false);
   const [verificationInputs, setVerificationInputs] = useState({
     recipient: "",
     studentName: "",
@@ -14,10 +15,10 @@ export default function VerifyCertificate() {
     institution: "",
   });
 
-  const { address } = useAccount();
+  const { address, isConnected } = useAccount();
 
   // Get certificate metadata
-  const { data: certificateData, isLoading } = useReadContract({
+  const { data: certificateData, isLoading, error: certificateError } = useReadContract({
     account: address,
     address: CONTRACT_ADDRESS,
     abi: CERTIFICATE_ABI,
@@ -45,7 +46,7 @@ export default function VerifyCertificate() {
         : undefined,
     query: {
       enabled:
-        search !== null && Object.values(verificationInputs).every((v) => v.length > 0),
+        verifyClicked && search !== null && Object.values(verificationInputs).every((v) => v.length > 0),
     },
   });
 
@@ -93,13 +94,16 @@ export default function VerifyCertificate() {
                 type="number"
                 placeholder="e.g. 57284619 (8-digit random ID)"
                 value={tokenId}
-                onChange={(e) => setTokenId(e.target.value)}
+                onChange={(e) => {
+                  setTokenId(e.target.value);
+                  setVerifyClicked(false);
+                }}
                 className="flex-1 bg-slate-800 bg-opacity-50 border border-emerald-600 border-opacity-30 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400 focus:ring-opacity-20"
                 required
               />
               <button
                 type="submit"
-                disabled={isLoading || !tokenId}
+                disabled={!tokenId}
                 className="px-8 py-3 bg-gradient-to-r from-emerald-600 to-cyan-500 hover:from-emerald-500 hover:to-cyan-400 disabled:from-gray-600 disabled:to-gray-700 text-white font-bold rounded-xl transition transform hover:scale-105 disabled:hover:scale-100 disabled:opacity-70"
               >
                 {isLoading ? "Searching..." : "Look Up"}
@@ -108,7 +112,7 @@ export default function VerifyCertificate() {
           </div>
         </form>
 
-        {isLoading && (
+        {search !== null && isLoading && (
           <div className="text-center py-12">
             <div className="inline-block">
               <div className="w-8 h-8 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
@@ -117,8 +121,40 @@ export default function VerifyCertificate() {
           </div>
         )}
 
+        {/* Wallet Connection Required Message */}
+        {!isConnected && search !== null && !isLoading && (
+          <div className="text-center py-12">
+            <div className="text-5xl mb-4">🔐</div>
+            <h2 className="text-2xl font-bold text-white mb-4">Wallet Connection Required</h2>
+            <p className="text-gray-300">
+              Please connect your wallet to view certificate details.
+            </p>
+          </div>
+        )}
+
+        {/* Certificate Not Found */}
+        {search !== null && isConnected && !isLoading && !certificateData && (
+          <div className="text-center py-12">
+            <div className="text-6xl mb-4">❌</div>
+            <h2 className="text-3xl font-bold text-white mb-4">Certificate Not Found</h2>
+            <div className="bg-red-900 bg-opacity-40 border border-red-600 border-opacity-60 rounded-lg p-6 inline-block max-w-md">
+              <p className="text-red-300 font-mono text-base mb-4">
+                Token ID: <span className="text-cyan-400 font-bold text-lg">#{tokenId}</span>
+              </p>
+              <p className="text-gray-300 text-base mb-3">
+                This certificate does not exist on the blockchain.
+              </p>
+              <p className="text-gray-400 text-sm">
+                ✓ Check the token ID is correct<br/>
+                ✓ Make sure certificate was issued<br/>
+                ✓ Verify you're on Arbitrum Sepolia network
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Certificate Info */}
-        {certificateData && (
+        {certificateData && isConnected && (
           <>
             {/* Status Header */}
             <div className="mb-10 bg-gradient-to-r from-emerald-900 via-cyan-900 to-emerald-900 bg-opacity-50 backdrop-blur-xl rounded-2xl border border-emerald-600 border-opacity-30 p-8">
@@ -154,11 +190,13 @@ export default function VerifyCertificate() {
                 Certificate Information
               </h3>
               <div className="grid md:grid-cols-2 gap-6">
-                <div>
-                  <p className="text-gray-400 text-sm uppercase tracking-wider mb-2">Owner Address</p>
-                  <p className="text-white font-mono text-sm bg-black bg-opacity-30 p-3 rounded-lg overflow-auto">
-                    {owner}
-                  </p>
+                <div className="md:col-span-2">
+                  <p className="text-gray-400 text-sm uppercase tracking-wider mb-3">Owner Address</p>
+                  <div className="bg-gradient-to-r from-blue-900 to-purple-900 border border-blue-500 border-opacity-50 rounded-xl p-4">
+                    <p className="text-white font-mono text-sm bg-black bg-opacity-40 p-4 rounded-lg overflow-auto break-all">
+                      {owner}
+                    </p>
+                  </div>
                 </div>
                 <div>
                   <p className="text-gray-400 text-sm uppercase tracking-wider mb-2">Issued Date</p>
@@ -168,22 +206,6 @@ export default function VerifyCertificate() {
                       month: 'long',
                       day: 'numeric'
                     }) : 'N/A'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-gray-400 text-sm uppercase tracking-wider mb-2">Status</p>
-                  <p className="text-lg">
-                    {valid ? (
-                      <span className="text-green-400 font-bold">Active & Valid</span>
-                    ) : (
-                      <span className="text-red-400 font-bold">Revoked</span>
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-gray-400 text-sm uppercase tracking-wider mb-2">Data Hash (for verification)</p>
-                  <p className="text-white font-mono text-xs bg-black bg-opacity-30 p-3 rounded-lg overflow-auto">
-                    {dataHash?.toString().substring(0, 24)}...
                   </p>
                 </div>
               </div>
@@ -241,20 +263,31 @@ export default function VerifyCertificate() {
                       type="text"
                       placeholder={placeholder}
                       value={verificationInputs[key as keyof typeof verificationInputs]}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setVerificationInputs({
                           ...verificationInputs,
                           [key]: e.target.value,
-                        })
-                      }
+                        });
+                        setVerifyClicked(false);
+                      }}
                       className="w-full bg-slate-800 bg-opacity-50 border border-purple-600 border-opacity-30 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400 focus:ring-opacity-20 transition"
                     />
                   </div>
                 ))}
               </div>
 
+              {/* Verify Data Button */}
+              <button
+                onClick={() => setVerifyClicked(true)}
+                disabled={!Object.values(verificationInputs).every((v) => v.length > 0)}
+                className="mt-6 w-full px-6 py-3 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:from-gray-600 disabled:to-gray-700 text-white font-bold rounded-xl transition transform hover:scale-105 disabled:hover:scale-100 disabled:opacity-70 flex items-center justify-center gap-2"
+              >
+                <span>🔐</span>
+                <span>Verify Data</span>
+              </button>
+
               {/* Verification Result */}
-              {isDataValid !== undefined && (
+              {verifyClicked && isDataValid !== undefined && (
                 <div className={`mt-8 p-6 rounded-xl border-2 ${
                   isDataValid && valid
                     ? "bg-green-900 bg-opacity-40 border-green-600 border-opacity-50"

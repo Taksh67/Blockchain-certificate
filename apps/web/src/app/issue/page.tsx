@@ -8,6 +8,10 @@ export default function IssueCertificate() {
   const { writeContract, isPending, isSuccess, data: hash } = useWriteContract();
   const [issuedTokenId, setIssuedTokenId] = useState<string | null>(null);
 
+  // Admin address from environment
+  const adminAddress = process.env.NEXT_PUBLIC_ADMIN_ADDRESS?.toLowerCase();
+  const isAdmin = address?.toLowerCase() === adminAddress;
+
   const [form, setForm] = useState({
     recipient: "",
     studentName: "",
@@ -50,6 +54,37 @@ export default function IssueCertificate() {
             </p>
             <p className="text-gray-400 text-sm">
               Use the wallet button in the navigation to connect your Web3 wallet.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Check if connected account is admin
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen pt-20 bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center px-6 relative overflow-hidden">
+        {/* Background decoration */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute -top-1/2 -right-1/2 w-full h-full bg-gradient-to-b from-red-600 via-pink-600 to-transparent opacity-10 blur-3xl"></div>
+        </div>
+
+        <div className="relative z-10 max-w-md w-full">
+          <div className="bg-red-950 bg-opacity-50 backdrop-blur-xl rounded-2xl border border-red-700 border-opacity-50 p-12 text-center">
+            <div className="text-5xl mb-4">🚫</div>
+            <h1 className="text-3xl font-bold mb-4 text-white">Admin Only</h1>
+            <p className="text-gray-300 mb-6 leading-relaxed">
+              Only authorized administrators can issue new certificates.
+            </p>
+            <div className="bg-red-900 bg-opacity-30 rounded-lg p-4 mb-6 text-left text-sm">
+              <p className="text-gray-300">
+                <span className="font-semibold text-red-400">Connected Account:</span>
+              </p>
+              <p className="text-gray-400 font-mono text-xs mt-2 break-all">{address}</p>
+            </div>
+            <p className="text-gray-400 text-sm">
+              Please connect with your administrator wallet to continue.
             </p>
           </div>
         </div>

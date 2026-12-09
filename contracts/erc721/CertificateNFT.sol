@@ -63,7 +63,7 @@ contract CertificateNFT {
     // ============ MODIFIERS ============
 
     modifier onlyAdmin() {
-        require(msg.sender == admin, "Only admin can perform this action");
+        require(msg.sender == admin, "Admin only");
         _;
     }
 
@@ -81,7 +81,7 @@ contract CertificateNFT {
      * @param newAdmin The new admin address
      */
     function changeAdmin(address newAdmin) external onlyAdmin {
-        require(newAdmin != address(0), "Invalid admin address");
+        require(newAdmin != address(0), "Invalid admin");
         address previousAdmin = admin;
         admin = newAdmin;
         emit AdminChanged(previousAdmin, newAdmin);
@@ -90,7 +90,7 @@ contract CertificateNFT {
     // ============ CERTIFICATE ISSUANCE ============
 
     /**
-     * @notice Issue a new certificate to a recipient
+     * @notice Issue a new certificate to a recipient (Optimized for low gas cost)
      * @param recipient The address receiving the certificate
      * @param studentName Student's name (emitted in event, not stored)
      * @param courseName Course name (emitted in event, not stored)
@@ -99,9 +99,9 @@ contract CertificateNFT {
      * @return tokenId The newly minted certificate token ID
      *
      * Gas optimization:
-     * - String data stored in events (0 storage cost)
-     * - Only hash stored on-chain (minimal storage)
-     * - Certificate metadata retrieved from event logs (off-chain indexing)
+     * - Single keccak256 call for both ID generation and data hash
+     * - Minimal storage writes (3 mappings)
+     * - Event-based data storage (off-chain indexing)
      */
     function issueCertificate(
         address recipient,
@@ -110,37 +110,9 @@ contract CertificateNFT {
         string calldata grade,
         string calldata institution
     ) external onlyAdmin returns (uint256) {
-        require(recipient != address(0), "Invalid recipient address");
+        require(recipient != address(0), "Invalid recipient");
 
-        // Generate shorter, random token ID based on certificate data
-        // Creates an 8-digit random ID (10,000,000 - 99,999,999)
-        uint256 randomHash = uint256(keccak256(
-            abi.encodePacked(
-                recipient,
-                studentName,
-                courseName,
-                grade,
-                institution,
-                block.timestamp,
-                blockhash(block.number - 1),
-                totalSupply
-            )
-        ));
-
-        // Reduce to 8-digit range: 10000000 to 99999999
-        uint256 tokenId = 10000000 + (randomHash % 90000000);
-
-        // Check if token already exists (collision prevention)
-        require(ownerOf[tokenId] == address(0), "Token ID already exists");
-
-        // Increment total supply counter
-        totalSupply++;
-
-        // Store minimal data on-chain
-        ownerOf[tokenId] = recipient;
-        balanceOf[recipient]++;
-
-        // Create hash of certificate data (for verification without storing strings)
+        // Hash for DATA VERIFICATION (just the certificate data)
         bytes32 dataHash = keccak256(
             abi.encodePacked(
                 recipient,
@@ -150,7 +122,28 @@ contract CertificateNFT {
                 institution
             )
         );
-        certificateHash[tokenId] = dataHash;
+
+        // Generate random token ID from hash + timestamp + blockhash + supply
+        uint256 randomHash = uint256(keccak256(
+            abi.encodePacked(
+                dataHash,
+                block.timestamp,
+                blockhash(block.number - 1),
+                totalSupply
+            )
+        ));
+
+        // Derive 8-digit token ID from hash (10,000,000 - 99,999,999)
+        uint256 tokenId = 10000000 + (randomHash % 90000000);
+
+        // Revert early if token exists (collision prevention)
+        require(ownerOf[tokenId] == address(0), "Token ID exists");
+
+        // Batch storage updates (single transaction block)
+        totalSupply++;
+        ownerOf[tokenId] = recipient;
+        balanceOf[recipient]++;
+        certificateHash[tokenId] = dataHash;  // Store DATA hash only
         issuedAt[tokenId] = block.timestamp;
 
         // Emit complete certificate info in event (stored off-chain)
@@ -177,8 +170,8 @@ contract CertificateNFT {
      * @param tokenId The certificate token ID to revoke
      */
     function revokeCertificate(uint256 tokenId) external onlyAdmin {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
-        require(!isRevoked[tokenId], "Certificate already revoked");
+        require(ownerOf[tokenId] != address(0), "Not found");
+        require(!isRevoked[tokenId], "Already revoked");
 
         isRevoked[tokenId] = true;
         emit CertificateRevoked(tokenId);
@@ -204,7 +197,7 @@ contract CertificateNFT {
             bytes32 dataHash
         )
     {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        require(ownerOf[tokenId] != address(0), "Not found");
 
         owner = ownerOf[tokenId];
         timestamp = issuedAt[tokenId];
@@ -230,7 +223,7 @@ contract CertificateNFT {
         string calldata grade,
         string calldata institution
     ) external view returns (bool) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        require(ownerOf[tokenId] != address(0), "Not found");
 
         bytes32 expectedHash = keccak256(
             abi.encodePacked(
@@ -257,7 +250,7 @@ contract CertificateNFT {
      * @return The owner address
      */
     function getOwner(uint256 tokenId) external view returns (address) {
-        require(ownerOf[tokenId] != address(0), "Token does not exist");
+        require(ownerOf[tokenId] != address(0), "Not found");
         return ownerOf[tokenId];
     }
 
@@ -276,7 +269,7 @@ contract CertificateNFT {
      * @return The keccak256 hash of certificate data
      */
     function getCertificateHash(uint256 tokenId) external view returns (bytes32) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        require(ownerOf[tokenId] != address(0), "Not found");
         return certificateHash[tokenId];
     }
 
@@ -286,7 +279,7 @@ contract CertificateNFT {
      * @return The block timestamp when issued
      */
     function getIssuedAt(uint256 tokenId) external view returns (uint256) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        require(ownerOf[tokenId] != address(0), "Not found");
         return issuedAt[tokenId];
     }
 

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { wagmiConfig } from '@/lib/wagmi';
 import { RainbowKitProvider, darkTheme, lightTheme } from '@rainbow-me/rainbowkit';
 import '@rainbow-me/rainbowkit/styles.css';
+import { LayoutProvider } from '@/lib/layout-context';
 
     export function Providers({ children }: { children: React.ReactNode }) {
       const [queryClient] = useState(() => new QueryClient());
@@ -22,7 +23,9 @@ import '@rainbow-me/rainbowkit/styles.css';
             darkMode: darkTheme(),
           }}
         >
-          {children}
+          <LayoutProvider>
+            {children}
+          </LayoutProvider>
         </RainbowKitProvider>
         </QueryClientProvider>
       </WagmiProvider>
