@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  reactStrictMode: true,
+  // Disable strict mode in development to prevent double initialization of providers
+  // (React strict mode causes components to mount/unmount twice in dev for detecting bugs)
+  reactStrictMode: false,
   
   webpack: (config, context) => {
     config.resolve.fallback = { fs: false, net: false, tls: false };

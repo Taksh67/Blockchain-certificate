@@ -1,402 +1,247 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import "@openzeppelin/contracts/access/AccessControl.sol";
+import "@openzeppelin/contracts/utils/Strings.sol";
+import "@openzeppelin/contracts/utils/Base64.sol";
+
 /**
  * @title CertificateNFT
- * @notice Optimized ERC-721-like certificate system for Arbitrum Sepolia
- * @dev Focuses on minimal gas consumption and storage efficiency
+ * @notice Soulbound academic certificate system using IPFS & SHA-256 document hashing.
  */
+contract CertificateNFT is ERC721, AccessControl {
+    using Strings for uint256;
 
-contract CertificateNFT {
-    // ============ CONSTANTS ============
-    
-    string public constant name = "Certificate NFT";
-    string public constant symbol = "CERT";
-    uint8 public constant decimals = 0;
+    // ============ ROLES & CONSTANTS ============
+    bytes32 public constant ISSUER_ROLE = keccak256("ISSUER_ROLE");
+    uint256 private _nextTokenId = 10000000; // 8-digit auto-incrementing ID
 
-    // ============ STATE VARIABLES ============
-    
-    /// @notice Admin address with authority to issue and revoke certificates
-    address public admin;
+    // ============ DATA STRUCTURES ============
+    struct Certificate {
+        string studentName;
+        string courseName;
+        string ipfsCID;     // Pointer to PDF on IPFS
+        bytes32 docHash;    // SHA-256 fingerprint of the raw PDF file
+        uint256 issueDate;
+        bool revoked;
+    }
 
-    /// @notice Total number of certificates issued
-    uint256 public totalSupply;
+    // TokenID => Certificate Struct
+    mapping(uint256 => Certificate) public certificates;
 
-    /// @notice Mapping: tokenId => owner address
-    mapping(uint256 => address) public ownerOf;
+    // SHA-256 Hash => TokenID (O(1) instant verification lookup)
+    mapping(bytes32 => uint256) public hashToTokenId;
 
-    /// @notice Mapping: owner address => balance
-    mapping(address => uint256) public balanceOf;
-
-    /// @notice Mapping: tokenId => certificate data hash (keccak256 of certificate info)
-    mapping(uint256 => bytes32) public certificateHash;
-
-    /// @notice Mapping: tokenId => issued timestamp
-    mapping(uint256 => uint256) public issuedAt;
-
-    /// @notice Mapping: tokenId => revocation status (true = revoked)
-    mapping(uint256 => bool) public isRevoked;
-
-    /// @notice Base URI for token metadata
-    string public baseURI = "https://certificate-nft.example.com/metadata/";
+    // Student Address => Array of owned TokenIDs
+    mapping(address => uint256[]) private _studentCertificates;
 
     // ============ EVENTS ============
-
     event CertificateIssued(
         uint256 indexed tokenId,
         address indexed recipient,
+        bytes32 indexed docHash,
         string studentName,
         string courseName,
-        string grade,
-        string institution,
-        uint256 timestamp
+        string ipfsCID
     );
-
     event CertificateRevoked(uint256 indexed tokenId);
 
-    event AdminChanged(address indexed previousAdmin, address indexed newAdmin);
-
-    // ERC-721 compatible events
-    event Transfer(address indexed from, address indexed to, uint256 indexed tokenId);
-    event Approval(address indexed owner, address indexed approved, uint256 indexed tokenId);
-
-    // ============ MODIFIERS ============
-
-    modifier onlyAdmin() {
-        require(msg.sender == admin, "Only admin can perform this action");
-        _;
-    }
-
     // ============ CONSTRUCTOR ============
-
-    constructor() {
-        admin = msg.sender;
-        totalSupply = 0;
-    }
-
-    // ============ ADMIN FUNCTIONS ============
-
-    /**
-     * @notice Change admin address
-     * @param newAdmin The new admin address
-     */
-    function changeAdmin(address newAdmin) external onlyAdmin {
-        require(newAdmin != address(0), "Invalid admin address");
-        address previousAdmin = admin;
-        admin = newAdmin;
-        emit AdminChanged(previousAdmin, newAdmin);
+    constructor(address superAdmin) ERC721("Academic Certificate", "CERT") {
+        require(superAdmin != address(0), "Invalid super admin address");
+        // Assign Super Admin permissions to website owner
+        _grantRole(DEFAULT_ADMIN_ROLE, superAdmin);
+        _grantRole(ISSUER_ROLE, superAdmin); // Optional: allows Super Admin to also issue
     }
 
     // ============ CERTIFICATE ISSUANCE ============
 
     /**
-     * @notice Issue a new certificate to a recipient
-     * @param recipient The address receiving the certificate
-     * @param studentName Student's name (emitted in event, not stored)
-     * @param courseName Course name (emitted in event, not stored)
-     * @param grade Grade achieved (emitted in event, not stored)
-     * @param institution Institution name (emitted in event, not stored)
-     * @return tokenId The newly minted certificate token ID
-     *
-     * Gas optimization:
-     * - String data stored in events (0 storage cost)
-     * - Only hash stored on-chain (minimal storage)
-     * - Certificate metadata retrieved from event logs (off-chain indexing)
+     * @notice Issue a new non-transferable academic certificate
      */
     function issueCertificate(
         address recipient,
-        string calldata studentName,
-        string calldata courseName,
-        string calldata grade,
-        string calldata institution
-    ) external onlyAdmin returns (uint256) {
+        string memory studentName,
+        string memory courseName,
+        string memory ipfsCID,
+        bytes32 docHash
+    ) external onlyRole(ISSUER_ROLE) returns (uint256) {
         require(recipient != address(0), "Invalid recipient address");
+        require(bytes(studentName).length > 0, "Student name required");
+        require(bytes(courseName).length > 0, "Course name required");
+        require(docHash != bytes32(0), "Invalid document hash");
+        require(hashToTokenId[docHash] == 0, "Certificate document hash already registered");
 
-        // Generate shorter, random token ID based on certificate data
-        // Creates an 8-digit random ID (10,000,000 - 99,999,999)
-        uint256 randomHash = uint256(keccak256(
-            abi.encodePacked(
-                recipient,
-                studentName,
-                courseName,
-                grade,
-                institution,
-                block.timestamp,
-                blockhash(block.number - 1),
-                totalSupply
-            )
-        ));
+        uint256 tokenId = _nextTokenId;
+        _nextTokenId++;
 
-        // Reduce to 8-digit range: 10000000 to 99999999
-        uint256 tokenId = 10000000 + (randomHash % 90000000);
+        _safeMint(recipient, tokenId);
 
-        // Check if token already exists (collision prevention)
-        require(ownerOf[tokenId] == address(0), "Token ID already exists");
+        certificates[tokenId] = Certificate({
+            studentName: studentName,
+            courseName: courseName,
+            ipfsCID: ipfsCID,
+            docHash: docHash,
+            issueDate: block.timestamp,
+            revoked: false
+        });
 
-        // Increment total supply counter
-        totalSupply++;
+        hashToTokenId[docHash] = tokenId;
+        _studentCertificates[recipient].push(tokenId);
 
-        // Store minimal data on-chain
-        ownerOf[tokenId] = recipient;
-        balanceOf[recipient]++;
-
-        // Create hash of certificate data (for verification without storing strings)
-        bytes32 dataHash = keccak256(
-            abi.encodePacked(
-                recipient,
-                studentName,
-                courseName,
-                grade,
-                institution
-            )
-        );
-        certificateHash[tokenId] = dataHash;
-        issuedAt[tokenId] = block.timestamp;
-
-        // Emit complete certificate info in event (stored off-chain)
-        emit CertificateIssued(
-            tokenId,
-            recipient,
-            studentName,
-            courseName,
-            grade,
-            institution,
-            block.timestamp
-        );
-
-        // ERC-721 compatible transfer event
-        emit Transfer(address(0), recipient, tokenId);
-
+        emit CertificateIssued(tokenId, recipient, docHash, studentName, courseName, ipfsCID);
         return tokenId;
     }
 
-    // ============ CERTIFICATE REVOCATION ============
+    // ============ REVOCATION ============
 
-    /**
-     * @notice Revoke a certificate
-     * @param tokenId The certificate token ID to revoke
-     */
-    function revokeCertificate(uint256 tokenId) external onlyAdmin {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
-        require(!isRevoked[tokenId], "Certificate already revoked");
+    function revokeCertificate(uint256 tokenId) external onlyRole(ISSUER_ROLE) {
+        require(_ownerOf(tokenId) != address(0), "Certificate non-existent");
+        require(!certificates[tokenId].revoked, "Already revoked");
 
-        isRevoked[tokenId] = true;
+        certificates[tokenId].revoked = true;
         emit CertificateRevoked(tokenId);
     }
 
-    // ============ CERTIFICATE VERIFICATION ============
+    // ============ LOOKUP & VERIFICATION ============
 
-    /**
-     * @notice Verify a certificate exists and is valid
-     * @param tokenId The certificate token ID
-     * @return owner The certificate owner
-     * @return timestamp When the certificate was issued
-     * @return valid Whether the certificate is still valid (not revoked)
-     * @return dataHash Hash of the certificate data for verification
-     */
-    function verifyCertificate(uint256 tokenId)
+    /// @notice Fast verification endpoint by document SHA-256 hash
+    function verifyByHash(bytes32 docHash)
         external
         view
         returns (
-            address owner,
-            uint256 timestamp,
-            bool valid,
-            bytes32 dataHash
+            bool isValid,
+            uint256 tokenId,
+            address student,
+            string memory studentName,
+            string memory courseName,
+            string memory ipfsCID,
+            uint256 issueDate
         )
     {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        tokenId = hashToTokenId[docHash];
+        require(tokenId != 0, "Certificate hash not found");
 
-        owner = ownerOf[tokenId];
-        timestamp = issuedAt[tokenId];
-        valid = !isRevoked[tokenId];
-        dataHash = certificateHash[tokenId];
+        Certificate memory cert = certificates[tokenId];
+        isValid = !cert.revoked;
+        student = ownerOf(tokenId);
+
+        return (
+            isValid,
+            tokenId,
+            student,
+            cert.studentName,
+            cert.courseName,
+            cert.ipfsCID,
+            cert.issueDate
+        );
+    }
+
+    function getStudentCertificates(address student) external view returns (uint256[] memory) {
+        return _studentCertificates[student];
     }
 
     /**
-     * @notice Verify certificate authenticity by comparing hashes
-     * @param tokenId The certificate to verify
-     * @param recipient Expected recipient address
-     * @param studentName Expected student name
-     * @param courseName Expected course name
-     * @param grade Expected grade
-     * @param institution Expected institution
-     * @return isValid True if all data matches and certificate is not revoked
+     * @notice Generates a rich on-chain dynamic SVG certificate image
      */
-    function verifyCertificateData(
+    function generateCertificateSVG(
         uint256 tokenId,
-        address recipient,
-        string calldata studentName,
-        string calldata courseName,
-        string calldata grade,
-        string calldata institution
-    ) external view returns (bool) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
+        string memory studentName,
+        string memory courseName,
+        bool isRevoked
+    ) public pure returns (string memory) {
+        string memory statusBadge = isRevoked
+            ? '<rect x="420" y="24" width="140" height="28" rx="6" fill="#ef4444" fill-opacity="0.2" stroke="#ef4444" stroke-width="1"/><text x="490" y="42" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#f87171" text-anchor="middle" letter-spacing="1">REVOKED</text>'
+            : '<rect x="420" y="24" width="140" height="28" rx="6" fill="#10b981" fill-opacity="0.15" stroke="#10b981" stroke-width="1"/><text x="490" y="42" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#34d399" text-anchor="middle" letter-spacing="1">VERIFIED ON-CHAIN</text>';
 
-        bytes32 expectedHash = keccak256(
+        string memory svg = string(
             abi.encodePacked(
-                recipient,
-                studentName,
-                courseName,
-                grade,
-                institution
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="100%" height="100%">',
+                '<defs>',
+                '<linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">',
+                '<stop offset="0%" stop-color="#0a0f1d"/>',
+                '<stop offset="100%" stop-color="#030712"/>',
+                '</linearGradient>',
+                '<linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">',
+                '<stop offset="0%" stop-color="#38bdf8"/>',
+                '<stop offset="50%" stop-color="#818cf8"/>',
+                '<stop offset="100%" stop-color="#c084fc"/>',
+                '</linearGradient>',
+                '<pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">',
+                '<path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ffffff" stroke-width="0.5" stroke-opacity="0.04"/>',
+                '</pattern>',
+                '</defs>',
+                '<rect width="600" height="400" rx="16" fill="url(#bgGrad)"/>',
+                '<rect width="600" height="400" rx="16" fill="url(#grid)"/>',
+                '<rect x="12" y="12" width="576" height="376" rx="12" fill="none" stroke="url(#borderGrad)" stroke-width="1.5" stroke-opacity="0.8"/>',
+                statusBadge,
+                '<text x="40" y="44" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#38bdf8" letter-spacing="2">ACADEMIC CREDENTIAL</text>',
+                '<text x="40" y="115" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" fill="#94a3b8">This is to certify that</text>',
+                '<text x="40" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="800" fill="#ffffff">', studentName, '</text>',
+                '<text x="40" y="200" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" fill="#94a3b8">has successfully completed the curriculum for</text>',
+                '<text x="40" y="240" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#38bdf8">', courseName, '</text>',
+                '<line x1="40" y1="280" x2="560" y2="280" stroke="#334155" stroke-width="1"/>',
+                '<text x="40" y="325" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#64748b">CERTIFICATE ID</text>',
+                '<text x="40" y="348" font-family="monospace" font-size="13" font-weight="700" fill="#cbd5e1">#', tokenId.toString(), '</text>',
+                '<text x="240" y="325" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#64748b">TOKEN TYPE</text>',
+                '<text x="240" y="348" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#a855f7">SOULBOUND (NON-TRANSFERABLE)</text>',
+                '<text x="560" y="348" font-family="monospace" font-size="11" fill="#475569" text-anchor="end">ARBITRUM SEPOLIA</text>',
+                '</svg>'
             )
         );
 
-        return (
-            certificateHash[tokenId] == expectedHash &&
-            !isRevoked[tokenId] &&
-            ownerOf[tokenId] == recipient
+        return string(abi.encodePacked("data:image/svg+xml;base64,", Base64.encode(bytes(svg))));
+    }
+
+    /// @notice Dynamic JSON Metadata output compatible with standard Web3 wallets (MetaMask, OpenSea, etc.)
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        require(_ownerOf(tokenId) != address(0), "Certificate non-existent");
+        Certificate memory cert = certificates[tokenId];
+
+        string memory imageURI = generateCertificateSVG(
+            tokenId,
+            cert.studentName,
+            cert.courseName,
+            cert.revoked
         );
+
+        string memory json = string(
+            abi.encodePacked(
+                '{"name": "Certificate #', tokenId.toString(), '",',
+                '"description": "Official Academic Certificate for ', cert.studentName, '",',
+                '"image": "', imageURI, '",',
+                '"external_url": "https://gateway.pinata.cloud/ipfs/', cert.ipfsCID, '",',
+                '"attributes": [',
+                    '{"trait_type": "Student", "value": "', cert.studentName, '"},',
+                    '{"trait_type": "Course", "value": "', cert.courseName, '"},',
+                    '{"trait_type": "Status", "value": "', cert.revoked ? "Revoked" : "Valid", '"}',
+                ']}'
+            )
+        );
+
+        return string(abi.encodePacked("data:application/json;base64,", Base64.encode(bytes(json))));
     }
 
-    // ============ VIEW FUNCTIONS ============
+    // ============ SOULBOUND TOKEN LOGIC ============
 
     /**
-     * @notice Get certificate owner
-     * @param tokenId The token ID
-     * @return The owner address
+     * @dev Block user-to-user transfers. Permits minting (from == 0) and burning (to == 0).
      */
-    function getOwner(uint256 tokenId) external view returns (address) {
-        require(ownerOf[tokenId] != address(0), "Token does not exist");
-        return ownerOf[tokenId];
-    }
-
-    /**
-     * @notice Check if certificate is valid
-     * @param tokenId The token ID
-     * @return True if certificate exists and is not revoked
-     */
-    function isValid(uint256 tokenId) external view returns (bool) {
-        return ownerOf[tokenId] != address(0) && !isRevoked[tokenId];
-    }
-
-    /**
-     * @notice Get certificate data hash
-     * @param tokenId The token ID
-     * @return The keccak256 hash of certificate data
-     */
-    function getCertificateHash(uint256 tokenId) external view returns (bytes32) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
-        return certificateHash[tokenId];
-    }
-
-    /**
-     * @notice Get issuance timestamp
-     * @param tokenId The token ID
-     * @return The block timestamp when issued
-     */
-    function getIssuedAt(uint256 tokenId) external view returns (uint256) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
-        return issuedAt[tokenId];
-    }
-
-    /**
-     * @notice Get token URI for metadata (ERC-721 standard)
-     * Returns base64-encoded JSON metadata so MetaMask can display the NFT
-     * @param tokenId The token ID
-     * @return The data URI with base64-encoded JSON metadata
-     */
-    function tokenURI(uint256 tokenId) external view returns (string memory) {
-        require(ownerOf[tokenId] != address(0), "Certificate does not exist");
-        
-        string memory status = isRevoked[tokenId] ? "Revoked" : "Valid";
-        
-        // Create JSON metadata
-        string memory json = string(abi.encodePacked(
-            '{"name":"Certificate NFT #',
-            uintToString(tokenId),
-            '","description":"Blockchain Certificate - Token ID: ',
-            uintToString(tokenId),
-            '","image":"data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjQwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9IjQwMCIgZmlsbD0iIzAwMzM2NiIvPjx0ZXh0IHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9IjIwMCIgeT0iMTAwIiBmb250LXNpemU9IjQ4IiBmaWxsPSIjRkZGIiBmb250LWZhbWlseT0iQXJpYWwiPkNlcnRpZmljYXRlPC90ZXh0Pjwvc3ZnPg==","attributes":[{"trait_type":"Status","value":"',
-            status,
-            '"},{"trait_type":"Token ID","value":"',
-            uintToString(tokenId),
-            '"}]}'
-        ));
-        
-        return  string(abi.encodePacked("data:application/json;base64,", base64Encode(bytes(json))));
-    }
-
-    /**
-     * @notice Set base URI for token metadata (admin only)
-     * @param newBaseURI The new base URI
-     */
-    function setBaseURI(string calldata newBaseURI) external onlyAdmin {
-        baseURI = newBaseURI;
-    }
-
-    /**
-     * @notice Convert uint to string (for token URI generation)
-     * @param value The uint value to convert
-     * @return The string representation
-     */
-    function uintToString(uint256 value) internal pure returns (string memory) {
-        if (value == 0) {
-            return "0";
+    function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
+        address from = _ownerOf(tokenId);
+        if (from != address(0) && to != address(0)) {
+            revert("SoulboundToken: Academic certificates cannot be transferred");
         }
-        uint256 temp = value;
-        uint256 digits;
-        while (temp != 0) {
-            digits++;
-            temp /= 10;
-        }
-        bytes memory buffer = new bytes(digits);
-        while (value != 0) {
-            digits -= 1;
-            buffer[digits] = bytes1(uint8(48 + uint256(value % 10)));
-            value /= 10;
-        }
-        return string(buffer);
+        return super._update(to, tokenId, auth);
     }
 
-    /**
-     * @notice Encode bytes to base64 string
-     * @param data The bytes to encode
-     * @return The base64 encoded string
-     */
-    function base64Encode(bytes memory data) internal pure returns (string memory) {
-        bytes memory TABLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        if (data.length == 0) return "";
-        
-        uint256 encodedLen = 4 * ((data.length + 2) / 3);
-        bytes memory encoded = new bytes(encodedLen + 32);
-        
-        uint256 j = 0;
-        uint256 i = 0;
-        
-        while (i + 3 <= data.length) {
-            uint256 b0 = uint8(data[i]);
-            uint256 b1 = uint8(data[i + 1]);
-            uint256 b2 = uint8(data[i + 2]);
-            
-            encoded[j] = TABLE[(b0 >> 2) & 0x3F];
-            encoded[j + 1] = TABLE[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0F)];
-            encoded[j + 2] = TABLE[((b1 & 0x0F) << 2) | ((b2 >> 6) & 0x03)];
-            encoded[j + 3] = TABLE[b2 & 0x3F];
-            
-            i += 3;
-            j += 4;
-        }
-        
-        if (i < data.length) {
-            uint256 b0 = uint8(data[i]);
-            encoded[j] = TABLE[(b0 >> 2) & 0x3F];
-            if (i + 1 < data.length) {
-                uint256 b1 = uint8(data[i + 1]);
-                encoded[j + 1] = TABLE[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0F)];
-                encoded[j + 2] = TABLE[(b1 & 0x0F) << 2];
-            } else {
-                encoded[j + 1] = TABLE[(b0 & 0x03) << 4];
-                encoded[j + 2] = TABLE[0];
-            }
-            encoded[j + 3] = TABLE[0];
-        }
-        
-        bytes memory result = new bytes(encodedLen);
-        for (i = 0; i < encodedLen; i++) {
-            result[i] = encoded[i];
-        }
-        
-        return string(result);
+    function supportsInterface(bytes4 interfaceId)
+        public
+        view
+        override(ERC721, AccessControl)
+        returns (bool)
+    {
+        return super.supportsInterface(interfaceId);
     }
 }

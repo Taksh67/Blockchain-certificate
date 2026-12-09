@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
-import { Navigation } from '@/components/navigation';
+import { LayoutClient } from './layout-client';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -17,11 +17,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
+    <html lang="en" style={{ colorScheme: 'dark' }}>
+      <body className={`${inter.className} bg-gray-950 text-white`}>
         <Providers>
-          <Navigation />
-          {children}
+          <LayoutClient>{children}</LayoutClient>
         </Providers>
       </body>
     </html>

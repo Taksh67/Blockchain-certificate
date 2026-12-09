@@ -33,3 +33,7 @@ target/
 
 # Generated
 *.generated.*
+*.tsbuildinfo
+
+# Local secrets
+API Key.txt

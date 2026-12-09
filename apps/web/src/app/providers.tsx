@@ -1,31 +1,38 @@
+'use client';
 
-    'use client';
-
-import { useState } from 'react';
+import { ReactNode, useState, useEffect } from 'react';
 import { WagmiProvider } from 'wagmi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { wagmiConfig } from '@/lib/wagmi';
-import { RainbowKitProvider, darkTheme, lightTheme } from '@rainbow-me/rainbowkit';
+import { RainbowKitProvider } from '@rainbow-me/rainbowkit';
+import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
+import { getWagmiConfig } from '@/lib/wagmi';
 import '@rainbow-me/rainbowkit/styles.css';
 
-    export function Providers({ children }: { children: React.ReactNode }) {
-      const [queryClient] = useState(() => new QueryClient());
+// Create QueryClient once
+const queryClient = new QueryClient();
 
-      return (
-        
-      <WagmiProvider config={wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
-          
-        <RainbowKitProvider
-          theme={{
-            lightMode: lightTheme(),
-            darkMode: darkTheme(),
-          }}
-        >
+export function Providers({ children }: { children: ReactNode }) {
+  const [wagmiConfig, setWagmiConfig] = useState<ReturnType<typeof getWagmiConfig> | null>(null);
+  const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    // Initialize wagmi config on client only
+    const config = getWagmiConfig();
+    setWagmiConfig(config);
+    setIsReady(true);
+  }, []);
+
+  // Don't render children until provider is ready
+  if (!isReady || !wagmiConfig) {
+    return null;
+  }
+
+  return (
+    <WagmiProvider config={wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <RainbowKitProvider>
           {children}
         </RainbowKitProvider>
-        </QueryClientProvider>
-      </WagmiProvider>
-      );
-    }
-  
+      </QueryClientProvider>
+    </WagmiProvider>
+  );
+}
