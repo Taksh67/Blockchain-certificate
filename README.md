@@ -50,119 +50,83 @@ Traditional certificate systems have critical flaws:
 
 ## 🚀 Quick Start
 
-### ⚡ 5-Minute Setup
+### ⚡ Setup & Run
 
-**Option 1: Windows (PowerShell)**
-```powershell
-.\setup.ps1
-```
-
-**Option 2: Linux/Mac (Bash)**
-```bash
-bash setup.sh
-```
-
-**Option 3: Manual**
+**From the project root:**
 ```bash
 cd apps/web
 pnpm install
-cp .env.example .env.local
-pnpm dev
+cp .env.example .env
+```
+Fill in your environment variables in `apps/web/.env` (contract address, WalletConnect Project ID, Pinata JWT), then start the dev server from the root:
+```bash
+npm run dev
 ```
 
 App will start at: **http://localhost:3000**
 
 ### 📋 Prerequisites
 - Node.js 18+ installed
-- pnpm installed globally (`npm install -g pnpm`)
-- MetaMask browser extension
+- pnpm installed (`npm install -g pnpm`)
+- MetaMask or any WalletConnect-compatible EVM wallet
 - Arbitrum Sepolia ETH (free from [faucet](https://faucet.arbitrum.io))
-
-**For detailed setup instructions, see: [SETUP_AND_DEPLOY.md](SETUP_AND_DEPLOY.md)**
-
----
-
-## 📚 Documentation
-
-### Getting Started
-| Guide | Purpose |
-|-------|---------|
-| [SETUP_AND_DEPLOY.md](SETUP_AND_DEPLOY.md) | **START HERE** - Complete setup & deployment (30 min) |
-| [QUICK_REFERENCE.md](QUICK_REFERENCE.md) | Quick lookup of commands & addresses |
-
-### Development
-| Guide | Purpose |
-|-------|---------|
-| [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) | Code examples & integration details |
-| [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | 3 deployment methods (Remix, Hardhat, Forge) |
-| [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md) | Contract changes (v2 → v3 upgrade) |
-
-### Reference
-| Guide | Purpose |
-|-------|---------|
-| [PROJECT_COMPLETION_100.md](PROJECT_COMPLETION_100.md) | 100% completion status & deliverables |
-| [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md) | Project overview & next steps |
-| [OPTIMIZED_VERSION_GUIDE.md](OPTIMIZED_VERSION_GUIDE.md) | v3.0 features & optimizations |
-| [REMIX_QUICKSTART.md](REMIX_QUICKSTART.md) | Remix IDE deployment quickstart |
 
 ---
 
 ## 🏗️ Project Structure
 
 ```
-Blockchain-certificate/ (100% Complete ✅)
-├── 📄 SETUP_AND_DEPLOY.md          ← START HERE (setup guide)
+Blockchain-certificate/
 ├── 📄 README.md                     (this file)
-├── 📄 PROJECT_COMPLETION_100.md     (completion status)
-├── setup.ps1 / setup.sh             (automated setup scripts)
+├── 📄 package.json                  (root scripts: dev, build, deploy)
 │
-├── apps/web/                        (Next.js Frontend ✅)
+├── apps/web/                        (Next.js 14 Frontend)
 │   ├── package.json
-│   ├── .env.example                 (updated with all vars)
+│   ├── .env.example
 │   │
 │   └── src/
 │       ├── app/
-│       │   ├── page.tsx             (Homepage) ✅
-│       │   ├── issue/page.tsx       (Issue Certificate) ✅
-│       │   ├── verify/page.tsx      (Verify Certificate) ✅
-│       │   ├── profile/page.tsx     (User Profile) ✅
+│       │   ├── page.tsx             (Homepage)
+│       │   ├── issue/page.tsx       (Issue Certificate + Pinata IPFS)
+│       │   ├── verify/page.tsx      (Verify Certificate)
+│       │   ├── profile/page.tsx     (User Profile)
+│       │   ├── admin/page.tsx       (Admin & Role Management)
 │       │   ├── layout.tsx
-│       │   ├── providers.tsx
+│       │   ├── providers.tsx        (Wagmi + RainbowKit + React Query)
 │       │   └── globals.css
 │       │
-│       ├── components/              (Reusable Components)
-│       │   ├── wallet-button.tsx
-│       │   ├── navigation.tsx
-│       │   └── sidebar.tsx
+│       ├── components/              (UI & Wallet Components)
+│       │   ├── account-dropdown.tsx
+│       │   ├── disconnect-button.tsx
+│       │   ├── navbar.tsx
+│       │   ├── sidebar-simple.tsx
+│       │   └── ui/
 │       │
 │       ├── lib/
-│       │   ├── contract.ts          (ABI & config) ✅
-│       │   ├── wagmi.ts             (Web3 setup) ✅
-│       │   ├── chains.ts
+│       │   ├── contract.ts          (ABI & contract config)
+│       │   ├── wagmi.ts             (RainbowKit + Wagmi + Viem setup)
+│       │   ├── pinata.ts            (IPFS pinning helper)
 │       │   └── utils.ts
 │       │
 │       └── types/
-│           ├── index.ts
 │           ├── env.d.ts
-│           └── viem.d.ts
+│           ├── viem.d.ts
+│           └── viem-chains.d.ts
 │
-├── contracts/erc721/                (Smart Contract ✅)
-│   ├── CertificateNFT.sol           (v3.0 - Optimized)
+├── contracts/erc721/                (Smart Contract)
+│   ├── CertificateNFT.sol           (Solidity ERC-721 Soulbound Certificate)
 │   ├── CertificateNFT.json          (ABI)
-│   ├── CertificateNFT.test.js       (Tests)
-│   ├── DEPLOYMENT_GUIDE.md
-│   ├── SOLIDITY_GUIDE.md
-│   └── OPTIMIZED_VERSION_GUIDE.md
+│   └── CertificateNFT.test.js       (Tests)
 │
-├── scripts/                          (Deployment Scripts)
-│   ├── deploy-erc721.ts
-│   ├── deploy-sepolia.sh
-│   └── deploy-mainnet.sh
-│
-└── docs/                             (Additional Documentation)
-    ├── erc721-nft.md
-    ├── SMARTCACHE_USAGE.md
-    └── frontend/ README.md
+└── scripts/                         (Deployment & Diagnostic Scripts)
+    ├── deploy-erc721.ts
+    ├── deploy_fresh_contract.js
+    ├── deployed_contract.json
+    ├── diagnose_issue.js
+    ├── test_token_uri.js
+    ├── nft-info.ts
+    ├── deploy-sepolia.sh
+    └── deploy-mainnet.sh
 ```
 
 ---
